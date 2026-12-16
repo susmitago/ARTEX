@@ -1262,6 +1262,8 @@ Any use without authorization violates these terms.**
 
 ### Permitted use
 
+If you encounter third-party data, stop and use the authorized reporting channel. Keep identifying information, tokens and unredacted evidence out of public discussions. For issues in this project itself, follow the [security policy](SECURITY.md).
+
 - Read, learn and study this project's source code;
 - Run it against systems you own or in isolated lab environments;
 - Run it against authorized bug bounty / vulnerability disclosure targets, within their published
