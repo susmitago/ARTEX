@@ -5,15 +5,43 @@ import (
 	"strings"
 )
 
-// parallelValueOpts are GNU parallel's options that take a separate operand,
-// so the word after them is not the command. Every other option is a flag.
-var parallelValueOpts = map[string]bool{
-	"-j": true, "--jobs": true, "-S": true, "--sshlogin": true, "--sshloginfile": true,
-	"-a": true, "--arg-file": true, "--colsep": true, "-I": true, "--replace": true,
-	"--results": true, "--joblog": true, "-L": true, "--load": true, "--delay": true,
-	"--timeout": true, "-n": true, "--max-args": true, "--tmpdir": true, "--block": true,
-	"-N": true, "--max-lines": true, "--halt": true, "--limit": true, "--memfree": true,
-	"--nice": true, "--basefile": true, "--env": true, "--rpl": true,
+// parallelValueOpts are GNU parallel's long options that take a separate operand,
+// with the aliases its manual lists, so the word after them is not the command.
+// Every other long option is a flag. An option missing here hides the command
+// behind its operand, so the list is meant to be complete.
+var parallelValueOpts = strSet(
+	"arg-file", "arg-file-sep", "arg-sep", "argfilesep", "argsep",
+	"basefile", "basenameextensionreplace", "basenamereplace", "bf", "bin", "block", "block-timeout",
+	"blocksize", "blocktimeout", "bner", "bnr", "bt",
+	"colsep", "compress-program", "ctag-string", "ctagstring",
+	"delay", "delimiter", "dirnamereplace", "dnr",
+	"env", "er", "extensionreplace", "filter", "group-by", "groupby",
+	"halt", "halt-on-error", "header", "id", "jl", "joblog", "jobs",
+	"limit", "load", "max-args", "max-chars", "max-lines", "max-procs", "max-replace-args",
+	"memfree", "memsuspend", "nice", "parens", "profile",
+	"recend", "recstart", "replace", "result", "results", "retries", "return", "rpl", "rsync-opts",
+	"semaphore-name", "semaphore-timeout", "semaphorename", "semaphoretimeout", "seqreplace", "shard",
+	"slf", "slotreplace", "sql", "sqlandworker", "sqlmaster", "sqlworker",
+	"ssh", "ssh-delay", "sshdelay", "sshlogin", "sshloginfile", "st",
+	"tag-string", "tagstring", "tempdir", "template", "term-seq", "termseq", "tf", "timeout", "tmpdir",
+	"tmpl", "total", "total-jobs", "transfer-file", "transferfile", "trc", "trim",
+	"use-compress-program", "wd", "work-dir", "workdir",
+)
+
+// parallelShortValueOpts are the short options that take an operand.
+const parallelShortValueOpts = "aBCdDEHIjJLnNPsSUW"
+
+// parallelOptTakesNextWord reports whether the word after a GNU parallel option
+// is that option's operand. A long option carries it after "=" instead. Short
+// options can be bundled: the first one that takes an operand uses the rest of
+// the word, and the next word only when nothing is left, so -j2 stands alone
+// while -kj is followed by the job count.
+func parallelOptTakesNextWord(opt string) bool {
+	if long, ok := strings.CutPrefix(opt, "--"); ok {
+		return parallelValueOpts[long]
+	}
+	i := strings.IndexAny(opt, parallelShortValueOpts)
+	return i > 0 && i == len(opt)-1
 }
 
 // mutatingThroughExecWrapper reports whether the command that a find -exec or a
@@ -120,7 +148,7 @@ func parallelChild(rest []callWord) []callWord {
 				// Only the options that take a separate operand consume the
 				// next word. -k/--keep-order and the other flags do not, so
 				// `parallel -k curl -d …` keeps curl as the command.
-				skipValue = !strings.Contains(w.Value, "=") && parallelValueOpts[w.Value]
+				skipValue = parallelOptTakesNextWord(w.Value)
 				continue
 			}
 			if skipValue {

@@ -384,3 +384,40 @@ func TestShellPayloadWithArgs(t *testing.T) {
 		}
 	}
 }
+
+// TestClassifyHTTPActionParallelOptionOperands pins that the operand of a GNU
+// parallel option is never read as the command, which would hide the mutating
+// client behind it, and that a flag's next word still is the command.
+func TestClassifyHTTPActionParallelOptionOperands(t *testing.T) {
+	options := []string{
+		// an operand in the next word
+		"-j 2", "-P 2", "--max-procs 2", "-C ,", "-d ,", "--delimiter ,", "--tagstring x", "--workdir /tmp",
+		"--wd /tmp", "--retries 2", "-s 1000", "--max-chars 1000", "--header :", "--shard 1", "--sshdelay 1",
+		"--memsuspend 1G", "--trc out", "--return out", "-J profile", "--trim lr", "--total-jobs 9",
+		// the operand attached, or behind bundled flags
+		"-P2", "-kP 2", "-kP2", "--max-procs=2", "--retries=2 -k",
+		// flags only
+		"-k", "-ku", "--tag", "--bar --eta", "--retries 2 --tag -j 4",
+	}
+	mutates := func(command string) bool {
+		input, err := json.Marshal(map[string]string{"command": command})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, mutating := ClassifyHTTPAction("Bash", input, command, "")
+		return mutating
+	}
+	for _, opts := range options {
+		for _, child := range []string{
+			`curl -d 'a=1' https://target.lab.local/api`,
+			`http POST https://target.lab.local/api`,
+		} {
+			if command := "parallel " + opts + " " + child + " ::: one two"; !mutates(command) {
+				t.Errorf("%s: classified read-only", command)
+			}
+		}
+		if command := "parallel " + opts + " curl -s https://target.lab.local/{} ::: one two"; mutates(command) {
+			t.Errorf("%s: classified mutating", command)
+		}
+	}
+}
