@@ -171,6 +171,51 @@ func TestStreamTranscriptOfACutMessageStaysText(t *testing.T) {
 	}
 }
 
+// A cut that did not split a character must not cost the last one, and a cut
+// message can be empty.
+func TestTrimCutRune(t *testing.T) {
+	for _, tc := range []struct{ name, in, want string }{
+		{"empty", "", ""},
+		{"ascii", "helloZ", "helloZ"},
+		{"whole two bytes", "ok\xc3\xa9", "ok\xc3\xa9"},
+		{"half of two bytes", "ok\xc3", "ok"},
+		{"two of three bytes", "ok\xe2\x82", "ok"},
+		{"three of four bytes", "ok\xf0\x9f\x98", "ok"},
+		{"only a half character", "\xf0\x9f", ""},
+		{"binary", "\x00\x01\x02\x03", "\x00\x01\x02\x03"},
+		{"binary with a rune start last", "\xff\x01\xc3", "\xff\x01\xc3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := string(trimCutRune([]byte(tc.in))); got != tc.want {
+				t.Fatalf("trimCutRune(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestStreamTranscriptOfACutMessageKeepsWholeCharacters(t *testing.T) {
+	tr, s, f := unitStream(t, "whole.test")
+	addWS(f, true, websocket.TextMessage, []byte("helloZ"))
+	addWS(f, false, websocket.TextMessage, []byte("ok"))
+	s.WebSocketMessage(f)
+	id := onlyExchange(t, tr)
+	for _, q := range []string{
+		`UPDATE stream_messages SET truncated=1 WHERE exchange_id=? AND direction='c2s'`,
+		`UPDATE stream_messages SET truncated=1,payload=x'' WHERE exchange_id=? AND direction='s2c'`,
+	} {
+		if _, err := tr.DB().Exec(q, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c2s, s2c, _ := transcript(t, tr, id)
+	if want := "#1 bytes=6\nhelloZ\n"; c2s != want {
+		t.Errorf("sent side = %q, want %q", c2s, want)
+	}
+	if want := "#2 bytes=0\n\n"; s2c != want {
+		t.Errorf("received side = %q, want %q", s2c, want)
+	}
+}
+
 // The preview of a spilled message is never shown as the message.
 func TestStreamTranscriptRefusesALostOrDamagedMessage(t *testing.T) {
 	tr, s, f := unitStream(t, "lost.test")

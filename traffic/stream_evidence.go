@@ -60,8 +60,7 @@ FROM stream_messages WHERE exchange_id=? AND direction IN ('c2s','s2c') ORDER BY
 			}
 		}
 		if truncated {
-			// The size limit may have cut a character in two.
-			payload = []byte(truncateUTF8(payload, len(payload)-1))
+			payload = trimCutRune(payload)
 		}
 		body := transcriptText(payload)
 		frame := fmt.Appendf(nil, "#%d bytes=%d", seq, len(body))
@@ -101,6 +100,23 @@ func (t *Traffic) messageBlob(hash string) ([]byte, error) {
 		return nil, fmt.Errorf("stored message %s is damaged", hash)
 	}
 	return data, nil
+}
+
+// trimCutRune drops the character that the size limit cut in two at the end of
+// b. Everything else stays: a cut after a whole character loses nothing, and
+// data that is no text has no character to repair.
+func trimCutRune(b []byte) []byte {
+	for i := 1; i < utf8.UTFMax && i <= len(b); i++ {
+		tail := b[len(b)-i:]
+		if !utf8.RuneStart(tail[0]) {
+			continue
+		}
+		if !utf8.FullRune(tail) && utf8.Valid(b[:len(b)-i]) {
+			return b[:len(b)-i]
+		}
+		break
+	}
+	return b
 }
 
 // transcriptText keeps a transcript readable as text: one byte that is not
